@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>POU CASINO</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="logo">POU <span>CASINO</span></div>
+    <div class="balance" aria-label="Баланс">⭐ <b id="balance">—</b></div>
+  </header>
+
+  <main id="screen" aria-live="polite">
+    <div class="card center"><div class="pou">🐸</div><p>Загрузка…</p></div>
+  </main>
+
+  <nav id="tabs" hidden>
+    <button data-tab="home"><i>🏠</i>Главная</button>
+    <button data-tab="wheel"><i>🎡</i>Колесо</button>
+    <button data-tab="gifts"><i>🎁</i>Подарки</button>
+    <button data-tab="collection"><i>🧸</i>Коллекция</button>
+    <button data-tab="top"><i>🏆</i>Рейтинг</button>
+    <button data-tab="profile"><i>👤</i>Профиль</button>
+  </nav>
+
+  <div id="toast" role="status"></div>
+</body>
+</html>

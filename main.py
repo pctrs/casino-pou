@@ -1,226 +1,63 @@
-
+"""Один процесс: веб-сервер Mini App и polling бота в общем цикле asyncio."""
+import asyncio
+import logging
 import os
-import sqlite3
-import random
-from datetime import datetime, timedelta, timezone
+import signal
 
-from aiogram import Bot, Dispatcher, F
-from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery
-from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiohttp import web
 
-TOKEN = os.getenv("BOT_TOKEN")
-DB_PATH = os.getenv("DATABASE_PATH", "pou_casino.db")
+from casino.bot import build_dispatcher, setup_telegram
+from casino.db import Database
+from casino.web import create_app
 
-if not TOKEN:
-    raise RuntimeError("BOT_TOKEN is not configured")
+log = logging.getLogger("pou_casino")
 
-bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-dp = Dispatcher()
 
-conn = sqlite3.connect(DB_PATH)
-conn.execute("""
-CREATE TABLE IF NOT EXISTS users (
-    user_id INTEGER PRIMARY KEY,
-    username TEXT,
-    points INTEGER DEFAULT 0,
-    last_daily TEXT,
-    last_wheel TEXT
-)
-""")
-conn.execute("""
-CREATE TABLE IF NOT EXISTS gifts (
-    user_id INTEGER,
-    gift TEXT,
-    amount INTEGER DEFAULT 1,
-    PRIMARY KEY (user_id, gift)
-)
-""")
-conn.commit()
+def public_url() -> str | None:
+    if url := os.getenv("WEBAPP_URL"):
+        return url
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
+    return f"https://{domain}" if domain else None
 
-GIFTS = ["💎 Алмаз", "👑 Корона", "🐸 Поу", "🌟 Звезда", "🎁 Сюрприз"]
 
-def now():
-    return datetime.now(timezone.utc)
+async def wait_for_stop() -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
+    await stop.wait()
 
-def register(user):
-    conn.execute(
-        "INSERT OR IGNORE INTO users (user_id, username) VALUES (?, ?)",
-        (user.id, user.username or user.first_name)
-    )
-    conn.execute(
-        "UPDATE users SET username=? WHERE user_id=?",
-        (user.username or user.first_name, user.id)
-    )
-    conn.commit()
 
-def menu():
-    kb = InlineKeyboardBuilder()
-    kb.button(text="👤 Профиль", callback_data="profile")
-    kb.button(text="🎁 Ежедневный бонус", callback_data="daily")
-    kb.button(text="🎡 Колесо удачи", callback_data="wheel")
-    kb.button(text="🧸 Коллекция", callback_data="collection")
-    kb.button(text="🏆 Топ игроков", callback_data="top")
-    kb.adjust(2, 1, 2)
-    return kb.as_markup()
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    token = os.getenv("BOT_TOKEN")
+    db = Database(os.getenv("DATABASE_PATH", "pou_casino.db"))
 
-@dp.message(Command("start"))
-async def start(message: Message):
-    register(message.from_user)
-    await message.answer(
-        "💜 <b>POU CASINO</b> 💛\n\n"
-        "Добро пожаловать в игровой мир!\n"
-        "Собирай очки, получай подарки и соревнуйся с игроками.\n\n"
-        "Выбирай действие:",
-        reply_markup=menu()
-    )
+    runner = web.AppRunner(create_app(db, token))
+    await runner.setup()
+    port = int(os.getenv("PORT", "8080"))
+    await web.TCPSite(runner, "0.0.0.0", port).start()
+    log.info("Mini App слушает порт %s", port)
 
-@dp.message(Command("menu"))
-async def command_menu(message: Message):
-    register(message.from_user)
-    await message.answer("💜 Главное меню:", reply_markup=menu())
+    try:
+        # BOT_POLLING=0 запускает только веб (для локальной проверки).
+        if not token:
+            log.error("BOT_TOKEN не задан: бот не запущен, /health отвечает 503")
+            await wait_for_stop()
+        elif os.getenv("BOT_POLLING", "1") == "0":
+            await wait_for_stop()
+        else:
+            bot = Bot(token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+            url = public_url()
+            async with bot:
+                await setup_telegram(bot, url)
+                await build_dispatcher(db, url).start_polling(bot)
+    finally:
+        await runner.cleanup()
 
-@dp.callback_query(F.data == "profile")
-async def profile(call: CallbackQuery):
-    register(call.from_user)
-    row = conn.execute(
-        "SELECT points FROM users WHERE user_id=?",
-        (call.from_user.id,)
-    ).fetchone()
-    gifts = conn.execute(
-        "SELECT SUM(amount) FROM gifts WHERE user_id=?",
-        (call.from_user.id,)
-    ).fetchone()[0] or 0
-    await call.message.edit_text(
-        f"👤 <b>ТВОЙ ПРОФИЛЬ</b>\n\n"
-        f"Игрок: {call.from_user.first_name}\n"
-        f"⭐ Очки: {row[0]}\n"
-        f"🎁 Подарков: {gifts}",
-        reply_markup=menu()
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "daily")
-async def daily(call: CallbackQuery):
-    register(call.from_user)
-    row = conn.execute(
-        "SELECT last_daily FROM users WHERE user_id=?",
-        (call.from_user.id,)
-    ).fetchone()
-    current = now()
-
-    if row[0]:
-        last = datetime.fromisoformat(row[0])
-        if current - last < timedelta(hours=24):
-            left = timedelta(hours=24) - (current - last)
-            hours = int(left.total_seconds() // 3600)
-            minutes = int((left.total_seconds() % 3600) // 60)
-            await call.answer(
-                f"Бонус уже получен! Осталось {hours} ч. {minutes} мин.",
-                show_alert=True
-            )
-            return
-
-    conn.execute(
-        "UPDATE users SET points=points+25, last_daily=? WHERE user_id=?",
-        (current.isoformat(), call.from_user.id)
-    )
-    conn.commit()
-    await call.message.edit_text(
-        "🎁 <b>ЕЖЕДНЕВНЫЙ БОНУС!</b>\n\n"
-        "Ты получил +25 ⭐ очков!",
-        reply_markup=menu()
-    )
-    await call.answer("Бонус начислен!")
-
-@dp.callback_query(F.data == "wheel")
-async def wheel(call: CallbackQuery):
-    register(call.from_user)
-    row = conn.execute(
-        "SELECT last_wheel FROM users WHERE user_id=?",
-        (call.from_user.id,)
-    ).fetchone()
-    current = now()
-
-    if row[0]:
-        last = datetime.fromisoformat(row[0])
-        if current - last < timedelta(hours=1):
-            left = timedelta(hours=1) - (current - last)
-            minutes = int(left.total_seconds() // 60)
-            await call.answer(
-                f"Колесо перезаряжается! Осталось {minutes} мин.",
-                show_alert=True
-            )
-            return
-
-    prize = random.choice([0, 5, 10, 15, 25, 50])
-    gift_text = ""
-
-    if random.random() < 0.15:
-        gift = random.choice(GIFTS)
-        conn.execute("""
-            INSERT INTO gifts (user_id, gift, amount)
-            VALUES (?, ?, 1)
-            ON CONFLICT(user_id, gift)
-            DO UPDATE SET amount=amount+1
-        """, (call.from_user.id, gift))
-        gift_text = f"\n\n🎁 Дополнительный подарок: {gift}"
-
-    conn.execute(
-        "UPDATE users SET points=points+?, last_wheel=? WHERE user_id=?",
-        (prize, current.isoformat(), call.from_user.id)
-    )
-    conn.commit()
-
-    await call.message.edit_text(
-        "🎡 <b>КОЛЕСО УДАЧИ</b>\n\n"
-        f"Твой результат: +{prize} ⭐ очков!"
-        f"{gift_text}\n\n"
-        "Следующее вращение будет доступно через час.",
-        reply_markup=menu()
-    )
-    await call.answer("Колесо остановилось!")
-
-@dp.callback_query(F.data == "collection")
-async def collection(call: CallbackQuery):
-    register(call.from_user)
-    rows = conn.execute(
-        "SELECT gift, amount FROM gifts WHERE user_id=? ORDER BY gift",
-        (call.from_user.id,)
-    ).fetchall()
-
-    if rows:
-        result = "\n".join(f"{gift} × {amount}" for gift, amount in rows)
-    else:
-        result = "Пока коллекция пуста. Попробуй колесо удачи!"
-
-    await call.message.edit_text(
-        f"🧸 <b>ТВОЯ КОЛЛЕКЦИЯ</b>\n\n{result}",
-        reply_markup=menu()
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "top")
-async def top(call: CallbackQuery):
-    rows = conn.execute(
-        "SELECT username, points FROM users ORDER BY points DESC LIMIT 10"
-    ).fetchall()
-
-    result = "\n".join(
-        f"{i}. {name or 'Игрок'} — ⭐ {points}"
-        for i, (name, points) in enumerate(rows, 1)
-    )
-    await call.message.edit_text(
-        f"🏆 <b>ТОП-10 ИГРОКОВ</b>\n\n{result or 'Пока нет игроков.'}",
-        reply_markup=menu()
-    )
-    await call.answer()
-
-async def main():
-    await dp.start_polling(bot)
 
 if __name__ == "__main__":
-    import asyncio
     asyncio.run(main())
