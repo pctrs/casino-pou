@@ -1,0 +1,72 @@
+:root {
+  --bg: #170a2e; --bg2: #2a1152; --card: #31175c; --line: #ffffff1a;
+  --gold: #f6c453; --gold2: #ffe7a3; --text: #f6f0ff; --muted: #b7a6d8;
+  --top: max(env(safe-area-inset-top), var(--tg-safe-area-inset-top, 0px));
+  --bottom: max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px));
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--text); min-height: 100vh; user-select: none; -webkit-user-select: none;
+  background: radial-gradient(120% 70% at 50% 0%, var(--bg2), var(--bg) 70%) fixed, var(--bg);
+  padding: calc(var(--top) + 68px) 16px calc(var(--bottom) + 88px);
+}
+header {
+  position: fixed; inset: 0 0 auto; z-index: 3; display: flex; justify-content: space-between; align-items: center;
+  padding: calc(var(--top) + 12px) 16px 12px; background: #170a2eee; border-bottom: 1px solid var(--line);
+}
+.logo { font-weight: 800; letter-spacing: 1px; }
+.logo span, h1, .gold { color: var(--gold); }
+.balance { border: 1px solid var(--gold); border-radius: 99px; padding: 4px 14px; color: var(--gold2); }
+main { max-width: 480px; margin: 0 auto; }
+main.enter { animation: enter .3s ease-out; }
+h1 + .muted { margin-bottom: 14px; }
+h1 { font-size: 24px; text-align: center; margin: 4px 0 16px; }
+.card { background: linear-gradient(160deg, var(--card), #221042); border: 1px solid var(--line); border-radius: 20px; padding: 18px; margin-bottom: 14px; }
+.center { text-align: center; }
+.muted { color: var(--muted); font-size: 14px; }
+.big { font-size: 44px; font-weight: 800; color: var(--gold); }
+.pou { font-size: 84px; animation: float 3s ease-in-out infinite; }
+.btn {
+  display: block; width: 100%; margin-top: 12px; padding: 14px; border: 0; border-radius: 14px; cursor: pointer;
+  font-family: inherit; font-size: 16px; font-weight: 700; color: #2a1600;
+  background: linear-gradient(100deg, var(--gold) 30%, var(--gold2) 50%, var(--gold) 70%) 0 0 / 250% 100%;
+  animation: shine 3s linear infinite; transition: transform .12s;
+}
+.btn:active { transform: scale(.97); }
+.btn:disabled { animation: none; background: #4a3375; color: var(--muted); }
+
+.wheel-box { position: relative; width: min(78vw, 320px); aspect-ratio: 1; margin: 12px auto 4px; }
+.wheel { width: 100%; height: 100%; filter: drop-shadow(0 0 18px #f6c45355); transition: transform 4s cubic-bezier(.12,.7,.1,1); }
+.wheel text { font: 800 22px sans-serif; }
+.pointer { position: absolute; top: -8px; left: 50%; translate: -50% 0; z-index: 1; border: 14px solid transparent; border-top: 26px solid var(--gold2); border-bottom: 0; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid .card { margin: 0; }
+.gift { font-size: 48px; }
+.locked .gift { filter: grayscale(1); opacity: .35; }
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border: 0; }
+.row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.me { color: var(--gold); font-weight: 700; }
+
+nav {
+  position: fixed; inset: auto 0 0; z-index: 3; display: grid; grid-template-columns: repeat(6, 1fr);
+  background: #1d0d3af5; border-top: 1px solid var(--line); padding: 6px 2px calc(var(--bottom) + 6px);
+}
+nav[hidden] { display: none; }
+nav button { background: none; border: 0; color: var(--muted); font-family: inherit; font-size: 10px; padding: 4px 0; min-width: 0; cursor: pointer; }
+nav i { display: block; font-style: normal; font-size: 21px; transition: transform .2s; }
+nav button.active { color: var(--gold); }
+nav button.active i { transform: translateY(-2px) scale(1.2); }
+
+#toast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(var(--bottom) + 84px); z-index: 4; text-align: center;
+  background: var(--gold); color: #2a1600; font-weight: 700; border-radius: 14px; padding: 12px;
+  opacity: 0; transform: translateY(12px); pointer-events: none; transition: .25s;
+}
+#toast.show { opacity: 1; transform: none; }
+@keyframes enter { from { opacity: 0; transform: translateY(14px); } }
+@keyframes float { 50% { transform: translateY(-10px) rotate(4deg); } }
+@keyframes shine { to { background-position: -250% 0; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
